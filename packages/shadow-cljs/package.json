@@ -1,7 +1,7 @@
 {
   "name": "shadow-cljs",
-  "version": "3.5.14",
-  "jar-version": "3.5.14",
+  "version": "3.5.15",
+  "jar-version": "3.5.15",
   "description": "ClojureScript compiler and JS bundler",
   "author": "Thomas Heller",
   "license": "ISC",

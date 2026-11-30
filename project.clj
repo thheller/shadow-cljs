@@ -1,4 +1,4 @@
-(defproject thheller/shadow-cljs "3.5.14"
+(defproject thheller/shadow-cljs "3.5.15"
   :description "CLJS development tools"
   :url "https://github.com/thheller/shadow-cljs"
   :license {:name "Eclipse Public License"
