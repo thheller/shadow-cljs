@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.5.15](https://github.com/thheller/shadow-cljs/compare/9453e59b73b1fc54df06a6ca3d1ba999c6a1e379...d977dd6bd99bea8e81c4f8e5b33d5a5148a74f50) - 2026-11-30
+- [ [`d977d`](https://github.com/thheller/shadow-cljs/commit/d977dd6bd99bea8e81c4f8e5b33d5a5148a74f50) ] shadow-http bump
+- [ [`2987d`](https://github.com/thheller/shadow-cljs/commit/2987d2368969658201b543e412837c8bec148150) ] avoid mixed content breaking the page because of devtools
+- [ [`9453e`](https://github.com/thheller/shadow-cljs/commit/9453e59b73b1fc54df06a6ca3d1ba999c6a1e379) ] npm deps
+
 ## [3.5.14](https://github.com/thheller/shadow-cljs/compare/a2b3d1ad8bc7e4223a3a9621971e2631d3a21ad8...d0da6168e1ac2b712b45f6e34e54f5f84e4f877c) - 2026-11-12
 - [ [`d0da6`](https://github.com/thheller/shadow-cljs/commit/d0da6168e1ac2b712b45f6e34e54f5f84e4f877c) ] don't share externs between builds
 - [ [`1726e`](https://github.com/thheller/shadow-cljs/commit/1726e46e7899ed91294d2a588b65387cbd07282f) ] switch quickstart to :esm
