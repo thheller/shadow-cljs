@@ -173,7 +173,32 @@
 
 (defonce ws-was-welcome-ref (atom false))
 
-(when (and env/enabled (pos? env/worker-client-id))
+(defn- loopback-host? [host]
+  (or (= host "localhost")
+      (str/ends-with? host ".localhost")
+      (= host "[::1]")
+      (boolean (re-matches #"^127\.\d+\.\d+\.\d+$" host))))
+
+(defn blocked-mixed-content? [ws-url]
+  (when (and js/goog.global.location
+             (= "https:" js/goog.global.location.protocol))
+    (let [^goog uri (goog.Uri/parse ws-url)
+          scheme (str/lower-case (.getScheme uri))
+          domain (str/lower-case (.getDomain uri))]
+      (and (= "ws" scheme)
+           (not (loopback-host? domain))))))
+
+(defn can-connect? []
+  (let [ws-url (env/get-ws-relay-url)]
+    (if (blocked-mixed-content? ws-url)
+      (do (js/console.warn
+            (str "shadow-cljs: not connecting devtools WebSocket to " ws-url
+                 " because the page was loaded over HTTPS and shadow-cljs is not configured for SSL."
+                 " Configure :ssl in shadow-cljs.edn or :devtools {:devtools-url \"https://...\"} / {:use-document-protocol true} if running behind an HTTPS proxy."))
+          false)
+      true)))
+
+(when (and env/enabled (pos? env/worker-client-id) (can-connect?))
 
   (extend-type cljs-shared/Runtime
     api/IEvalJS
