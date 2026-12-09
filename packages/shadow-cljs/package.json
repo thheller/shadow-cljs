@@ -18,7 +18,25 @@
     "cljs"
   ],
   "bin": {
-    "shadow-cljs": "./cli/runner.js"
+    "shadow-cljs": "./cli/runner.js",
+    "shadow-cljs-browser-test": "./browser-test.js"
+  },
+  "exports": {
+    "./browser-test": {
+      "types": "./browser-test.d.ts",
+      "import": "./browser-test.mjs",
+      "require": "./browser-test.js"
+    },
+    "./browser-test.mjs": {
+      "types": "./browser-test.d.ts",
+      "import": "./browser-test.mjs"
+    },
+    "./browser-test.js": {
+      "types": "./browser-test.d.ts",
+      "require": "./browser-test.js",
+      "default": "./browser-test.js"
+    },
+    "./package.json": "./package.json"
   },
   "engines": {
     "node": ">=6.0.0"
