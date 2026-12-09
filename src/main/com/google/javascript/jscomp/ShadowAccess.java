@@ -36,7 +36,7 @@ public class ShadowAccess {
     // this does the exact same thing
     public static String nodeToJs(AbstractCompiler comp, SourceMap sourceMap, Node node) {
         CodePrinter.Builder builder = new CodePrinter.Builder(node);
-        builder.setTypeRegistry(comp.getTypeRegistry());
+        builder.setOutputTypes(false);
         builder.setCompilerOptions(comp.getOptions());
         builder.setTagAsTypeSummary(false);
         // FIXME: should it?
