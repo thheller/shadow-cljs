@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.6.0](https://github.com/thheller/shadow-cljs/compare/bd722af8930164c1d89b5590b9428d783c91a249...c95b4d1d5110de6a4d904cd900556f3d2a5b48ec) - 2026-12-09
+- [ [`c95b4`](https://github.com/thheller/shadow-cljs/commit/c95b4d1d5110de6a4d904cd900556f3d2a5b48ec) ] add browser-test scripts to shadow-cljs npm package
+- [ [`bd722`](https://github.com/thheller/shadow-cljs/commit/bd722af8930164c1d89b5590b9428d783c91a249) ] closure-compiler bump
+
 ## [3.5.15](https://github.com/thheller/shadow-cljs/compare/9453e59b73b1fc54df06a6ca3d1ba999c6a1e379...d977dd6bd99bea8e81c4f8e5b33d5a5148a74f50) - 2026-11-30
 - [ [`d977d`](https://github.com/thheller/shadow-cljs/commit/d977dd6bd99bea8e81c4f8e5b33d5a5148a74f50) ] shadow-http bump
 - [ [`2987d`](https://github.com/thheller/shadow-cljs/commit/2987d2368969658201b543e412837c8bec148150) ] avoid mixed content breaking the page because of devtools
