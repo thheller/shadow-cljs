@@ -1233,7 +1233,7 @@
     (loop [idle-count 1]
       (let [ready @ready-ref]
         (cond
-          ;; skip work if errors occured
+          ;; skip work if errors occurred
           (seq @errors-ref)
           src
 
