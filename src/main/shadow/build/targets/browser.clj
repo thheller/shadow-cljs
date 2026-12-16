@@ -422,7 +422,7 @@
   (update state ::closure/modules
     (fn [optimized]
       (->> optimized
-           (map #(hash-optimized-module % state module-hash-names))
+           (map #(cond-> % (not (:web-worker %)) (hash-optimized-module state module-hash-names)))
            (into [])))))
 
 ;; in case the module is loaded by shadow.loader and not via its generated index file
@@ -683,6 +683,32 @@
       state
       build-modules)))
 
+(defn make-web-worker-prepend [state mod]
+  (let [all
+        (get-all-module-deps state mod)
+
+        import-script-names
+        (->> all
+             (map :output-name)
+             (map pr-str)
+             (str/join ","))]
+
+    (str "importScripts(" import-script-names ");")))
+
+(defn inject-web-worker-imports-release
+  [state {:keys [module-hash-names] :as config}]
+  (update state ::closure/modules
+    (fn [modules]
+      (->> modules
+           (map (fn [{:keys [web-worker] :as mod}]
+                  (cond-> mod
+                    web-worker
+                    (-> (update :prepend str (make-web-worker-prepend state mod) "\n")
+                        (cond->
+                          module-hash-names
+                          (hash-optimized-module state module-hash-names))))))
+           (into [])))))
+
 (defn flush [state mode {:keys [module-loader module-hash-names] :as config}]
   (-> state
       (cond->
@@ -710,6 +736,10 @@
               (true? module-loader)
               (inject-loader-setup-release config)
 
+              ;; must run after hashing and loader setup since it needs the final names of the modules it imports
+              (some :web-worker (::closure/modules state))
+              (inject-web-worker-imports-release config)
+
               (get-in state [:compiler-options :output-wrapper])
               (apply-output-wrapper))
             (output/flush-optimized)
@@ -718,38 +748,23 @@
               (flush-module-data))
             (flush-manifest)))))
 
-(defn make-web-worker-prepend [state mod]
-  (let [all
-        (get-all-module-deps state mod)
-
-        import-script-names
-        (->> all
-             (map :output-name)
-             (map pr-str)
-             (str/join ","))]
-
-    (str "importScripts(" import-script-names ");")))
-
 (def imul-js-fix
   (str/trim (slurp (io/resource "cljs/imul.js"))))
 
 (defn module-wrap
   "add web specific prepends to each module"
   ;; FIXME: node environments should not require the Math.imul fix right?
-  [{::build/keys [mode] :as state}]
+  [state]
   (update state :build-modules
     (fn [modules]
       (->> modules
-           (map (fn [{:keys [goog-base web-worker] :as mod}]
+           (map (fn [{:keys [goog-base] :as mod}]
                   (-> mod
                       (cond->
                         ;; I doubt that any of the devices that had the Math.imul bug are still in use
                         ;; so it's time to start removing it from build output
                         (and goog-base (true? (get-in state [:compiler-options :imul-js-fix])))
                         (update :prepend str imul-js-fix "\n")
-
-                        (and (= :release mode) web-worker)
-                        (update :prepend str (make-web-worker-prepend state mod) "\n")
                         ))))
            (into [])
            ))))
