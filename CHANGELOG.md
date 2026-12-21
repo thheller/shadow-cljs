@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.7.0](https://github.com/thheller/shadow-cljs/compare/f2a890a29c566388e0b922efb4a09510b05d3a61...25ad7c1e587572d025e9ef1fb2d58e957d2f6a8a) - 2026-12-21
+- [ [`25ad7`](https://github.com/thheller/shadow-cljs/commit/25ad7c1e587572d025e9ef1fb2d58e957d2f6a8a) ] update ui code for newer grove idioms
+- [ [`1a650`](https://github.com/thheller/shadow-cljs/commit/1a650b6b046cf960411ede7ae31b1084731de6e3) ] fix :module-hash-names for :web-worker modules (#1289)
+- [ [`67f5e`](https://github.com/thheller/shadow-cljs/commit/67f5eee7808bc0c2321d4c3f3b6f0d67f100d35d) ] default http server to 127.0.0.1 and harden against cross-site browser attacks
+- [ [`835b3`](https://github.com/thheller/shadow-cljs/commit/835b3d7e0daa543c5005f3e8ae501ac65e405c32) ] expose :assume-static-inheritance-is-not-used option
+- [ [`735fd`](https://github.com/thheller/shadow-cljs/commit/735fdb6678d1e4865230de79153544c232bdfedc) ] shadow-assist
+- [ [`f2a89`](https://github.com/thheller/shadow-cljs/commit/f2a890a29c566388e0b922efb4a09510b05d3a61) ] fix :node-test issue
+
 ## [3.6.0](https://github.com/thheller/shadow-cljs/compare/bd722af8930164c1d89b5590b9428d783c91a249...c95b4d1d5110de6a4d904cd900556f3d2a5b48ec) - 2026-12-09
 - [ [`c95b4`](https://github.com/thheller/shadow-cljs/commit/c95b4d1d5110de6a4d904cd900556f3d2a5b48ec) ] add browser-test scripts to shadow-cljs npm package
 - [ [`bd722`](https://github.com/thheller/shadow-cljs/commit/bd722af8930164c1d89b5590b9428d783c91a249) ] closure-compiler bump
