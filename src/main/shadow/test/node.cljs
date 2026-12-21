@@ -52,7 +52,7 @@
          (filter (fn [the-var]
                    (let [{:keys [name ns]} (meta the-var)]
                      (or (contains? test-namespaces ns)
-                         (contains? test-var-syms (symbol ns name))))))
+                         (contains? test-var-syms (symbol (str ns) (str name)))))))
          )))
 
 (defn execute-cli [{:keys [test-syms help list] :as opts}]
