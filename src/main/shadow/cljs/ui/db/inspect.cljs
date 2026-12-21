@@ -1,12 +1,10 @@
 (ns shadow.cljs.ui.db.inspect
   (:require
-    [clojure.string :as str]
     [shadow.grove :as sg]
     [shadow.grove.events :as ev]
     [shadow.grove.kv :as kv]
     [shadow.cljs :as-alias m]
-    [shadow.cljs.ui.db.relay-ws :as relay-ws]
-    [shadow.grove.runtime :as rt])
+    [shadow.cljs.ui.db.relay-ws :as relay-ws])
   (:import [goog.i18n DateTimeFormat]))
 
 (defn without [v item]
@@ -316,24 +314,24 @@
 (defn inspect-object!
   {::ev/handle ::m/inspect-object!}
   [env {:keys [oid keep-idx]}]
-  (let [{:keys [summary runtime-id] :as object} (get-in env [::m/object oid])]
-    (let [stack
-          (-> (get-in env [::m/ui ::m/inspect :stack])
-              (subvec 0 (or keep-idx 1))
-              (conj {:type :object-panel
-                     :oid oid}))]
+  (let [{:keys [summary runtime-id] :as object} (get-in env [::m/object oid])
+        stack
+        (-> (get-in env [::m/ui ::m/inspect :stack])
+            (subvec 0 (or keep-idx 1))
+            (conj {:type :object-panel
+                   :oid oid}))]
 
-      (-> env
-          (update-in [::m/ui ::m/inspect] merge
-            {:stack stack
-             :current (dec (count stack))})
-          (cond->
-            (not summary)
-            (ev/queue-fx :relay-send
-              [{:op :obj-describe
-                :to runtime-id
-                :oid oid}])
-            )))))
+    (-> env
+        (update-in [::m/ui ::m/inspect] merge
+          {:stack stack
+           :current (dec (count stack))})
+        (cond->
+          (not summary)
+          (ev/queue-fx :relay-send
+            [{:op :obj-describe
+              :to runtime-id
+              :oid oid}])
+          ))))
 
 (defn inspect-nav!
   {::ev/handle ::m/inspect-nav!}

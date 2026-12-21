@@ -2,13 +2,10 @@
   (:require
     [clojure.string :as str]
     [goog.math :as math]
-    [shadow.cljs.ui.db.relay-ws :as relay-ws]
     [shadow.dom :as dom]
-    [shadow.arborist :as sa]
     [shadow.arborist.dom-scheduler :as ds]
     [shadow.css :refer (css)]
     [shadow.grove :as sg :refer (<< defc)]
-    [shadow.grove.events :as ev]
     [shadow.grove.ui.vlist2 :as vlist]
     [shadow.grove.ui.vlist3 :as vlist3]
     [shadow.grove.ui.lazy :as lazy]
@@ -117,25 +114,22 @@
 
       )))
 
-(defc ui-object-as-edn [object active?]
-  (bind val
-    (:obj-edn object))
-
+(defc ui-object-as-edn [{:keys [obj-edn] :as object} active?]
   (effect :mount [env]
     (db/maybe-load-object-as env object :obj-edn))
 
   (render
     ;; not using codemirror initially since it wants to treat "Loading ..." as clojure code
-    (if (nil? val)
+    (if (nil? obj-edn)
       (<< [:div {:class (css :w-full :h-full :font-mono :border-t :p-4)}
            "Loading ..."])
 
-      (if (keyword-identical? ::m/display-error! val)
+      (if (keyword-identical? ::m/display-error! obj-edn)
         (<< [:div {:class (css :w-full :h-full :font-mono :border-t :p-4)}
              "request failed ..."])
 
         (<< [:div {:class (css :w-full :h-full :overflow-auto)}
-             (edn/render-edn-str val)])))))
+             (edn/render-edn-str obj-edn)])))))
 
 (defmulti render-view
   (fn [object active?]
@@ -318,7 +312,9 @@
 
 (defc ui-object-panel
   [^:stable oid panel-idx active?]
-  (bind object
+  (bind {{:keys [obj-type datafied data-type data-count supports]} :summary
+         :keys [display-type]
+         :as object}
     (sg/kv-lookup ::m/object oid))
 
   (effect :mount [env]
@@ -356,135 +352,123 @@
            :name val}))))
 
   (render
+    (<< [:div {:class (css :h-full :flex :flex-col :overflow-hidden) ::keyboard/listen true}
+         [:div {:class (css :flex :font-mono :items-center :border-b-2)}
+          [:div {:class (css :p-2)} "Viewer: "]
+          [:div {:class (css :relative :pr-2
+                          ["& > .options" :hidden :absolute {:z-index 20}]
+                          ["&:hover > .options" :block])}
 
-    (let [{:keys [summary is-error display-type]} object
-          {:keys [obj-type datafied data-type data-count supports]} summary
+           [:div {:class [$button-base $button]}
+            (case display-type
+              :edn "EDN (raw)"
+              :edn-pretty "EDN (pretty)"
+              :pprint "PPRINT"
+              :str "STR"
+              "BROWSER")]
 
-          $container
-          (css :h-full :flex :flex-col :overflow-hidden)
+           [:div {:class (css "options" :font-mono {:top "-8px" :left "-8px"})}
+            [:div {:class
+                   (css :px-2 :py-2 :shadow-2xl :bg-white
+                     ["& > *:not(:last-child)" :mb-2])}
+             (when (contains? supports :obj-fragment)
+               (view-as-button display-type :browse "BROWSER" active?))
+             (when (contains? supports :obj-pprint)
+               (view-as-button display-type :pprint "PPRINT" active?))
+             (when (contains? supports :obj-edn)
+               (view-as-button display-type :edn-pretty "EDN (pretty)" active?))
+             (when (contains? supports :obj-edn)
+               (view-as-button display-type :edn "EDN (raw)" active?))
+             (when (= :string data-type)
+               (view-as-button display-type :str "STR" active?))]]]
 
-          $controls
-          (css :flex :font-mono :items-center :border-b-2)]
+          ;; FIXME: add icon or something
+          (when datafied
+            (<< [:div {:class (css :py-2 :pr-2)} "DATAFIED!"]))
 
-      (<< [:div {:class $container ::keyboard/listen true}
-           [:div {:class $controls}
-            [:div {:class (css :p-2)} "Viewer: "]
-            [:div {:class (css :relative :pr-2
-                            ["& > .options" :hidden :absolute {:z-index 20}]
-                            ["&:hover > .options" :block])}
+          [:div {:class (css :py-2 :font-semibold)} obj-type]
+          (when data-count
+            (<< [:div {:class (css :pl-2)} (str data-count " Entries")]))
 
-             [:div {:class [$button-base $button]}
-              (case display-type
-                :edn "EDN (raw)"
-                :edn-pretty "EDN (pretty)"
-                :pprint "PPRINT"
-                :str "STR"
-                "BROWSER")]
+          [:div {:class (css :flex-1)}]
+          [:form {:class (css :flex)
+                  :on-submit {:e ::submit-def-as!
+                              :e/prevent-default true}}
+           [:div {:class (css :py-2 :pr-2)} "Def as: "]
+           [:input {:type "text" :value "x" :class (css :p-2 :border-l :border-r {:width "60px"})}]
+           [:div {:class (css :p-2)}
+            [:button
+             {:type "submit"
+              :class [$button-base $button]}
+             "in REPL"]]]]
 
-             [:div {:class (css "options" :font-mono {:top "-8px" :left "-8px"})}
-              [:div {:class
-                     (css :px-2 :py-2 :shadow-2xl :bg-white
-                       ["& > *:not(:last-child)" :mb-2])}
-               (when (contains? supports :obj-fragment)
-                 (view-as-button display-type :browse "BROWSER" active?))
-               (when (contains? supports :obj-pprint)
-                 (view-as-button display-type :pprint "PPRINT" active?))
-               (when (contains? supports :obj-edn)
-                 (view-as-button display-type :edn-pretty "EDN (pretty)" active?))
-               (when (contains? supports :obj-edn)
-                 (view-as-button display-type :edn "EDN (raw)" active?))
-               (when (= :string data-type)
-                 (view-as-button display-type :str "STR" active?))]]]
+         (case display-type
+           :edn
+           (ui-object-as-text object :obj-edn active?)
 
-            ;; FIXME: add icon or something
-            (when datafied
-              (<< [:div {:class (css :py-2 :pr-2)} "DATAFIED!"]))
+           :edn-pretty
+           (ui-object-as-edn object active?)
 
-            [:div {:class (css :py-2 :font-semibold)} obj-type]
-            (when data-count
-              (<< [:div {:class (css :pl-2)} (str data-count " Entries")]))
+           :pprint
+           (ui-object-as-text object :obj-pprint active?)
 
-            [:div {:class (css :flex-1)}]
-            [:form {:class (css :flex)
-                    :on-submit {:e ::submit-def-as!
-                                :e/prevent-default true}}
-             [:div {:class (css :py-2 :pr-2)} "Def as: "]
-             [:input {:type "text" :value "x" :class (css :p-2 :border-l :border-r {:width "60px"})}]
-             [:div {:class (css :p-2)}
-              [:button
-               {:type "submit"
-                :class [$button-base $button]}
-               "in REPL"]]]]
+           ;; default
+           (<< [:div {:class (css :flex-1 :overflow-hidden :font-mono)}
+                (render-view object active?)]))
+         [:div {:class (css :border-t-2)}
+          (code-input
+            {:placeholder "Code Input ... ctrl+enter to eval, *1 for inspected Object"})]
 
-           (case display-type
-             :edn
-             (ui-object-as-text object :obj-edn active?)
+         ])))
 
-             :edn-pretty
-             (ui-object-as-edn object active?)
-
-             :pprint
-             (ui-object-as-text object :obj-pprint active?)
-
-             ;; default
-             (<< [:div {:class (css :flex-1 :overflow-hidden :font-mono)}
-                  (render-view object active?)]))
-           [:div {:class (css :border-t-2)}
-            (code-input
-              {:placeholder "Code Input ... ctrl+enter to eval, *1 for inspected Object"})]
-
-           ]))))
+(def $tap-stream-row
+  (css
+    :font-mono :border-b :px-2 :py-1 :cursor-pointer
+    [:hover :bg-gray-100]
+    ["&.disconnected" :cursor-not-allowed {:opacity "0.5"}]
+    ["&.focus" :bg-gray-200]
+    ["& > .header" :text-xs :text-gray-500]
+    ["& > .val" :truncate]))
 
 (defc ui-tap-stream-item [oid {:keys [idx focus]}]
-  (bind {:keys [summary] :as object}
+  (bind {{:keys [ns line column label preview added-at-ts]} :summary
+         :as object}
     (sg/kv-lookup ::m/object oid))
 
-  (bind runtime
+  (bind {:keys [runtime-info runtime-id disconnected]}
     (sg/kv-lookup ::m/runtime (:runtime-id object)))
 
   (effect :mount [env]
     (db/maybe-load-summary env object))
 
   (render
-    (let [{:keys [ns line column label preview]} summary
-          {:keys [runtime-info runtime-id disconnected]} runtime
+    (<< [:div
+         {:class (str $tap-stream-row (when focus " focus") (when disconnected " disconnected"))
+          :title (when disconnected "runtime disconnected")
+          :on-click (when-not disconnected
+                      {:e ::m/inspect-object! :oid oid})}
 
-          $row
-          (css
-            :font-mono :border-b :px-2 :py-1 :cursor-pointer
-            [:hover :bg-gray-100]
-            ["&.disconnected" :cursor-not-allowed {:opacity "0.5"}]
-            ["&.focus" :bg-gray-200]
-            ["& > .header" :text-xs :text-gray-500]
-            ["& > .val" :truncate])]
+         [:div.header
+          (str added-at-ts
+               " - #" runtime-id
+               " " (:lang runtime-info)
+               " "
+               (when (= :cljs (:lang runtime-info))
+                 (str "- " (:build-id runtime-info)
+                      " - " (:host runtime-info)
+                      " "))
 
-      (<< [:div
-           {:class (str $row (when focus " focus") (when disconnected " disconnected"))
-            :title (when disconnected "runtime disconnected")
-            :on-click (when-not disconnected
-                        {:e ::m/inspect-object! :oid oid})}
-
-           [:div.header
-            (str (:added-at-ts summary)
-                 " - #" runtime-id
-                 " " (:lang runtime-info)
-                 " "
-                 (when (= :cljs (:lang runtime-info))
-                   (str "- " (:build-id runtime-info)
-                        " - " (:host runtime-info)
-                        " "))
-
-                 (when ns
-                   (str " - " ns
-                        (when line
-                          (str "@" line
-                               (when column
-                                 (str ":" column))))))
-                 (when label
-                   (str " - " label)))]
-           [:div.val
-            (when preview
-              (render-edn-limit preview))]]))))
+               (when ns
+                 (str " - " ns
+                      (when line
+                        (str "@" line
+                             (when column
+                               (str ":" column))))))
+               (when label
+                 (str " - " label)))]
+         [:div.val
+          (when preview
+            (render-edn-limit preview))]])))
 
 (defn ui-tap-crumb [stack-item panel-idx active?]
   (<< [:div {:class (css :inline-block :border-r :p-2 :cursor-pointer :whitespace-nowrap)
@@ -509,17 +493,14 @@
     (sg/dispatch-up! env {:e ::m/inspect-object! :oid item}))
 
   (render
-    (let [$vlist (css :flex-1 :overflow-hidden)
-          $buttons (css :flex :bg-white :py-2 :px-4 :font-mono :border-t-2)]
+    (<< [:div {:class (css :flex-1 :overflow-hidden)} taps]
 
-      (<< [:div {:class $vlist} taps]
-
-          [:div {:class $buttons}
-           [:button
-            {:class [$button-base $button]
-             :tab-index (if active? 0 -1)
-             :on-click ::m/tap-clear!}
-            "Clear"]]))))
+        [:div {:class (css :flex :bg-white :py-2 :px-4 :font-mono :border-t-2)}
+         [:button
+          {:class [$button-base $button]
+           :tab-index (if active? 0 -1)
+           :on-click ::m/tap-clear!}
+          "Clear"]])))
 
 (defn ui-tap-latest-crumb [stack-item panel-idx active?]
   (<< [:div {:class (css :inline-block :border-r :p-2 :cursor-pointer :whitespace-nowrap)
@@ -537,23 +518,20 @@
       (ui-object-panel tap-latest panel-idx active?))))
 
 (defc ui-explore-var-details [runtime-id var]
-  (bind description
+  (bind {:keys [doc arglists]}
     (sg/kv-lookup ::m/runtime runtime-id :explore-var-description))
 
   (render
-    (let [{:keys [doc arglists]} description]
-
-      (<< [:div {:class (css :border-t :flex)}
-           [:div {:class (css :p-2 :flex-1 :text-xl :font-bold)} (str var)]
-           [:div {:class (css :p-2) :on-click ::runtime-deselect-var!} common/icon-close]]
-          (when (or (seq doc) (seq arglists))
-            (<< [:div {:class (css :border-t :p-2 {:max-height "12%"} :overflow-y-auto)}
-                 (when (seq doc)
-                   (<< [:div {:class (css :p-2)} doc]))
-                 (when (seq arglists)
-                   (sg/simple-seq arglists
-                     (fn [arglist]
-                       (<< [:div {:class (css :px-2)} "(" (pr-str arglist) ")"]))))]))))))
+    (<< [:div {:class (css :border-t :flex)}
+         [:div {:class (css :p-2 :flex-1 :text-xl :font-bold)} (str var)]
+         [:div {:class (css :p-2) :on-click ::runtime-deselect-var!} common/icon-close]]
+        (when (or (seq doc) (seq arglists))
+          (<< [:div {:class (css :border-t :p-2 {:max-height "12%"} :overflow-y-auto)}
+               (when (seq doc)
+                 (<< [:div {:class (css :p-2)} doc]))
+               (when (seq arglists)
+                 (sg/each arglists [arglist]
+                   (<< [:div {:class (css :px-2)} "(" (pr-str arglist) ")"])))])))))
 
 (defc ui-explore-ns-details [runtime-id ns]
   (bind runtime-vars
@@ -566,15 +544,14 @@
     (<< [:div {:class (css :flex-1 :flex :overflow-hidden :flex-col)}
          [:div {:class (css :flex-1 :overflow-y-auto :px-2)}
           (when (seq runtime-vars)
-            (sg/simple-seq runtime-vars
-              (fn [var]
-                (<< [:div
-                     {:class (when (= var explore-var) (css :font-bold))
-                      :on-click {:e ::m/runtime-select-var!
-                                 :runtime-id runtime-id
-                                 :ns ns
-                                 :var var}}
-                     (name var)]))))]])))
+            (sg/each runtime-vars [var]
+              (<< [:div
+                   {:class (when (= var explore-var) (css :font-bold))
+                    :on-click {:e ::m/runtime-select-var!
+                               :runtime-id runtime-id
+                               :ns ns
+                               :var var}}
+                   (name var)])))]])))
 
 (defn ui-explore-object-crumb [stack-item panel-idx active?]
   (<< [:div {:class (css :inline-block :border-r :p-2 :cursor-pointer :whitespace-nowrap)
@@ -584,7 +561,9 @@
 
 (defc ui-explore-object-panel
   [^:stable oid panel-idx active?]
-  (bind object
+  (bind {{:keys [obj-type data-count supports]} :summary
+         :keys [is-error display-type]
+         :as object}
     (sg/kv-lookup ::m/object oid))
 
   (effect :mount [env]
@@ -600,39 +579,35 @@
     (sg/run-tx env {:e ::m/inspect-nav! :ident oid :idx idx :panel-idx panel-idx}))
 
   (render
+    (<< [:div {:class (css :flex-1 :flex :flex-col :overflow-hidden {:min-height "52%"} :border-t)
+               ::keyboard/listen true}
+         [:div {:class (css :flex :font-mono :font-bold :items-center :border-b)}
+          [:div {:class (str (css :px-2 :py-2 ["&.error" :text-red-700]) (when is-error " error"))} obj-type]
+          (when data-count
+            (<< [:div {:class (css :py-2 :px-2)} (str data-count " Entries")]))]
 
-    (let [{:keys [summary is-error display-type]} object
-          {:keys [obj-type data-count supports]} summary]
+         (case display-type
+           :edn
+           (ui-object-as-text object :obj-edn active?)
 
-      (<< [:div {:class (css :flex-1 :flex :flex-col :overflow-hidden {:min-height "52%"} :border-t)
-                 ::keyboard/listen true}
-           [:div {:class (css :flex :font-mono :font-bold :items-center :border-b)}
-            [:div {:class (str (css :px-2 :py-2 ["&.error" :text-red-700]) (when is-error " error"))} obj-type]
-            (when data-count
-              (<< [:div {:class (css :py-2 :px-2)} (str data-count " Entries")]))]
+           :pprint
+           (ui-object-as-text object :obj-pprint active?)
 
-           (case display-type
-             :edn
-             (ui-object-as-text object :obj-edn active?)
+           ;; default
+           (<< [:div {:class (css :flex-1 :overflow-hidden :font-mono)}
+                (render-view object active?)]))
 
-             :pprint
-             (ui-object-as-text object :obj-pprint active?)
+         ;; FIXME: don't always show this
 
-             ;; default
-             (<< [:div {:class (css :flex-1 :overflow-hidden :font-mono)}
-                  (render-view object active?)]))
-
-           ;; FIXME: don't always show this
-
-           [:div {:class (css :flex :bg-white :py-2 :px-4 :font-mono :border-t-2)}
-            [:div "View as: "]
-            (when (contains? supports :obj-fragment)
-              (view-as-button display-type :browse "Browse" active?))
-            (when (contains? supports :obj-pprint)
-              (view-as-button display-type :pprint "Pretty-Print" active?))
-            (when (contains? supports :obj-edn)
-              (view-as-button display-type :edn "EDN" active?))]]
-          ))))
+         [:div {:class (css :flex :bg-white :py-2 :px-4 :font-mono :border-t-2)}
+          [:div "View as: "]
+          (when (contains? supports :obj-fragment)
+            (view-as-button display-type :browse "Browse" active?))
+          (when (contains? supports :obj-pprint)
+            (view-as-button display-type :pprint "Pretty-Print" active?))
+          (when (contains? supports :obj-edn)
+            (view-as-button display-type :edn "EDN" active?))]]
+        )))
 
 (defn ui-explore-runtime-crumb [stack-item panel-idx active?]
   (<< [:div {:class (css :inline-block :border-r :p-2 :cursor-pointer :whitespace-nowrap)
@@ -670,15 +645,14 @@
          [:div {:class (css :p-2 :font-bold :border-b)} "Exploring Runtime: #" runtime-id]
          [:div {:class (css :flex-1 :flex :overflow-hidden)}
           [:div {:class (css :overflow-y-auto)}
-           (sg/keyed-seq runtime-namespaces identity
-             (fn [ns]
-               (<< [:div
-                    {:class (str (css :px-2 ["&.selected" :font-bold])
-                                 (when (= ns explore-ns) " selected"))
-                     :on-click {:e ::m/runtime-select-namespace!
-                                :runtime-id runtime-id
-                                :ns ns}}
-                    (name ns)])))]
+           (sg/each runtime-namespaces identity [ns]
+             (<< [:div
+                  {:class (str (css :px-2 ["&.selected" :font-bold])
+                               (when (= ns explore-ns) " selected"))
+                   :on-click {:e ::m/runtime-select-namespace!
+                              :runtime-id runtime-id
+                              :ns ns}}
+                  (name ns)]))]
 
           (if explore-ns
             (ui-explore-ns-details runtime-id explore-ns)
@@ -857,18 +831,15 @@
          [:div {:class (css :flex-1 :flex :flex-col :overflow-hidden :shadow :bg-white :border)}
 
           [:div {:class (css :overflow-hidden :flex)}
-           (sg/simple-seq stack
-             (fn [item idx]
-               (let [active? (= current idx)]
-                 (render-crumb item idx active?))))]
+           (sg/each stack [item idx]
+             (let [active? (= current idx)]
+               (render-crumb item idx active?)))]
 
           [:div
            {:class (css :flex-1 :flex :overflow-hidden)
             :dom/ref container-ref}
-           (sg/simple-seq stack
-             (fn [item idx]
-               (let [active? (= current idx)]
-                 (<< [:div {:class (css :flex-none :h-full :w-full)}
-                      [:div {:class (css :border-t :h-full :flex :flex-col)}
-                       (render-panel item idx active?)
-                       ]]))))]]])))
+           (sg/each stack [item idx]
+             (let [active? (= current idx)]
+               (<< [:div {:class (css :flex-none :h-full :w-full)}
+                    [:div {:class (css :border-t :h-full :flex :flex-col)}
+                     (render-panel item idx active?)]])))]]])))

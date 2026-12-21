@@ -57,31 +57,32 @@
   (bind build-runtime-count
     (count (sg/query q-build-runtimes build-id)))
 
+  (bind link-root
+    (str "/build/" (name build-id)))
+
   (render
-    (let [link-root (str "/build/" (name build-id))]
+    (<< [:div {:class (css :shadow-lg :mb-4)}
+         (builds/build-card build-id)]
 
-      (<< [:div {:class (css :shadow-lg :mb-4)}
-           (builds/build-card build-id)]
-
-          [:div {:class (css :flex :flex-col)}
-           [:div {:class (css :align-middle :min-w-full)}
-            [:div
-             [:nav
-              {:class (css :flex {:margin-bottom "-1px"})
-               :aria-label "Tabs"}
-              [:a
-               {:class (if (= tab :status) $tab-selected $tab-normal)
-                :ui/href link-root}
-               "Status"]
-              [:a
-               {:class (if (= tab :config) $tab-selected $tab-normal)
-                :ui/href (str link-root "/config")}
-               "Config"]
-              (when build-worker-active
-                (<< [:a
-                     {:class (if (= tab :runtimes) $tab-selected $tab-normal)
-                      :ui/href (str link-root "/runtimes")}
-                     (str "Runtimes (" build-runtime-count ")")]))]]]]))))
+        [:div {:class (css :flex :flex-col)}
+         [:div {:class (css :align-middle :min-w-full)}
+          [:div
+           [:nav
+            {:class (css :flex {:margin-bottom "-1px"})
+             :aria-label "Tabs"}
+            [:a
+             {:class (if (= tab :status) $tab-selected $tab-normal)
+              :ui/href link-root}
+             "Status"]
+            [:a
+             {:class (if (= tab :config) $tab-selected $tab-normal)
+              :ui/href (str link-root "/config")}
+             "Config"]
+            (when build-worker-active
+              (<< [:a
+                   {:class (if (= tab :runtimes) $tab-selected $tab-normal)
+                    :ui/href (str link-root "/runtimes")}
+                   (str "Runtimes (" build-runtime-count ")")]))]]]])))
 
 (defn ui-page [build-id tab]
   (<< (page-header build-id tab)

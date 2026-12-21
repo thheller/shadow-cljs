@@ -4,8 +4,6 @@
     [shadow.cljs.ui.db.relay-ws :as relay-ws]
     [shadow.grove :as sg :refer (defc << css)]
     [shadow.grove.events :as ev]
-    [shadow.grove.keyboard :as keyboard]
-    [shadow.grove.kv :as kv]
     [shadow.cljs.ui.components.inspect :as inspect]
     ))
 
@@ -144,9 +142,8 @@
          {:dom/ref dom-ref
           :on-change {:e ::change!}
           :class (css :py-1 :px-2 :border-l :border-r {:width "200px"})}
-         (sg/simple-seq options
-           (fn [[val label]]
-             (<< [:option label])))])))
+         (sg/each options [[_ label]]
+           (<< [:option label]))])))
 
 (defc ui-repl-controls [stream-id]
 
@@ -201,15 +198,13 @@
     (sg/dispatch-up! env (assoc ev :keep-idx (inc panel-idx))))
 
   (render
-    (let [$container (css :flex-1 :overflow-auto :bg-white)]
+    (<< [:div {:class (css :flex-1 :overflow-auto :bg-white)}
+         (ui-repl-controls stream-id)
 
-      (<< [:div {:class $container}
-           (ui-repl-controls stream-id)
-
-           ;; FIXME: vlist
-           [:div {:class (css :overflow-hidden)}
-            (sg/simple-seq repl-history ui-repl-entry)]]
-        ))))
+         ;; FIXME: vlist
+         [:div {:class (css :overflow-hidden)}
+          (sg/simple-seq repl-history ui-repl-entry)]]
+      )))
 
 
 (defmethod inspect/render-crumb :repl-panel [item idx active?]

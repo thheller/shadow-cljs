@@ -2,7 +2,6 @@
   {:dev/always true
    :shadow.css/include ["shadow/cljs/ui/main.css"]}
   (:require
-    [clojure.core.protocols :as cp]
     [shadow.grove :as sg :refer (<< defc)]
     [shadow.css :refer (css)]
     [shadow.grove.history :as history]
@@ -79,12 +78,11 @@
 
             [:p {:class (css :text-xs)} "Only affects new incoming Inspect Values"]
 
-            (sg/simple-seq display-options
-              (fn [{:keys [label val]}]
-                (<< [:div
-                     {:class [inspect/$button-base (if (= preferred-display-type val) inspect/$button-selected inspect/$button) (css :my-2)]
-                      :on-click {:e ::m/switch-preferred-display-type! :display-type val}}
-                     label])))
+            (sg/each display-options [{:keys [label val]}]
+              (<< [:div
+                   {:class [inspect/$button-base (if (= preferred-display-type val) inspect/$button-selected inspect/$button) (css :my-2)]
+                    :on-click {:e ::m/switch-preferred-display-type! :display-type val}}
+                   label]))
 
             [:div
              {:class [inspect/$button-base inspect/$button (css :cursor-pointer :inline-block :mt-8)]
@@ -92,6 +90,12 @@
              "Close"]]]
 
           ))))
+
+(def $nav-selected
+  (css :inline-block :px-3 :py-1 :bg-blue-100 :border-b-2 :border-blue-200 [:hover :border-blue-400]))
+
+(def $nav-normal
+  (css :cursor-pointer :inline-block :px-3 :py-1))
 
 (defc ui-root* []
   (bind {::m/keys [init-complete? current-page relay-ws-connected]}
@@ -110,56 +114,49 @@
      {:pages #{:inspect-latest} :label "Inspect Latest" :path "/inspect-latest"}])
 
   (render
-    (let [$nav-selected
-          (css :inline-block :px-3 :py-1 :bg-blue-100 :border-b-2 :border-blue-200 [:hover :border-blue-400])
+    (<< [:div {:class (css #_["& *" :border-gray-100] :h-full :w-full :flex :flex-col :bg-gray-100 :items-stretch)}
+         (when-not relay-ws-connected
+           (<< [:div {:class (css :p-4 :bg-red-700 :text-white :text-lg :font-bold)}
+                "UI WebSocket not connected! Reload page to reconnect."]))
 
-          $nav-normal
-          (css :cursor-pointer :inline-block :px-3 :py-1)]
+         (sg/portal (ui-settings-drawer))
 
-      (<< [:div {:class (css #_["& *" :border-gray-100] :h-full :w-full :flex :flex-col :bg-gray-100 :items-stretch)}
-           (when-not relay-ws-connected
-             (<< [:div {:class (css :p-4 :bg-red-700 :text-white :text-lg :font-bold)}
-                  "UI WebSocket not connected! Reload page to reconnect."]))
+         [:div {:class (css :flex :bg-white :shadow-md :z-10)}
+          #_[:div.py-2.px-4 [:span.font-bold "shadow-cljs"]]
+          (sg/each nav-items [{:keys [pages label path]}]
+            (<< [:a
+                 {:class (if (contains? pages (:id current-page)) $nav-selected $nav-normal)
+                  :ui/href path}
+                 label]))
+          [:div {:class (css :flex-1)}]
+          [:div {:class $nav-normal :on-click ::m/open-settings! :title "Open Settings"} common/icon-cog]]
 
-           (sg/portal (ui-settings-drawer))
+         (sg/suspense
+           {:fallback "Loading ..."
+            :timeout 500}
+           (case (:id current-page)
+             (:inspect :inspect-latest :explore-runtime)
+             (inspect/ui-page)
 
-           [:div {:class (css :flex :bg-white :shadow-md :z-10)}
-            #_[:div.py-2.px-4 [:span.font-bold "shadow-cljs"]]
-            (sg/simple-seq nav-items
-              (fn [{:keys [pages label path]}]
-                (<< [:a
-                     {:class (if (contains? pages (:id current-page)) $nav-selected $nav-normal)
-                      :ui/href path}
-                     label])))
-            [:div {:class (css :flex-1)}]
-            [:div {:class $nav-normal :on-click ::m/open-settings! :title "Open Settings"} common/icon-cog]]
+             :builds
+             (builds/ui-builds-page)
 
-           (sg/suspense
-             {:fallback "Loading ..."
-              :timeout 500}
-             (case (:id current-page)
-               (:inspect :inspect-latest :explore-runtime)
-               (inspect/ui-page)
+             :build
+             (build/ui-page (:build-id current-page) (:tab current-page))
 
-               :builds
-               (builds/ui-builds-page)
+             :dashboard
+             (dashboard/ui-page)
 
-               :build
-               (build/ui-page (:build-id current-page) (:tab current-page))
+             :runtimes
+             (runtimes/ui-page)
 
-               :dashboard
-               (dashboard/ui-page)
+             :repl
+             (repl/ui-page)
 
-               :runtimes
-               (runtimes/ui-page)
+             "Unknown Page"))]
 
-               :repl
-               (repl/ui-page)
-
-               "Unknown Page"))]
-
-          ;; FIXME: portal this?
-          (ui-errors)))))
+        ;; FIXME: portal this?
+        (ui-errors))))
 
 (defn ui-root []
   (sg/suspense

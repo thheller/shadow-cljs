@@ -1,8 +1,7 @@
 (ns shadow.cljs.ui.db.builds
   (:require
     [shadow.grove.events :as ev]
-    [shadow.cljs :as-alias m]
-    [shadow.cljs.ui.db.relay-ws :as relay-ws]))
+    [shadow.cljs :as-alias m]))
 
 (defn forward-to-ws!
   {::ev/handle
@@ -31,5 +30,5 @@
   {::ev/handle ::m/sub-msg}
   [env {::m/keys [topic] :as msg}]
   ;; FIXME: this is dead right? superseded by sync-db?
-  (do (js/console.warn "unhandled sub msg" msg)
-      env))
+  (js/console.warn "unhandled sub msg" msg)
+  env)

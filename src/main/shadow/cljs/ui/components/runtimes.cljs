@@ -3,7 +3,6 @@
     [shadow.css :refer (css)]
     [shadow.grove :as sg :refer (<< defc)]
     [shadow.cljs :as-alias m]
-    [shadow.cljs.ui.components.inspect :as inspect]
     [goog.date.relative :as rel]
     [shadow.cljs.ui.components.common :as common]))
 
@@ -44,45 +43,44 @@
          "-"])))
 
 (defc ui-runtime-list-item [runtime-id]
-  (bind {:keys [runtime-info supported-ops] :as data}
+  (bind {{:keys [lang build-id host since user-agent desc]} :runtime-info}
     (sg/kv-lookup ::m/runtime runtime-id))
 
   ;; FIXME: should have gone with two different components
   ;; checking the page we are on to decide what to render sucks
-  (bind current-page
+  (bind {:keys [id]}
     (sg/kv-lookup ::m/ui ::m/current-page))
 
+  (bind show-build-info?
+    (and build-id (not= :build+runtimes id)))
+
   (render
-    (let [{:keys [lang build-id host type since user-agent desc]} runtime-info
-          is-build-page? (= :build+runtimes (:id current-page))
-          show-build-info? (and build-id (not is-build-page?))]
+    (<< [:div {:class (css :bg-white :shadow)}
 
-      (<< [:div {:class (css :bg-white :shadow)}
+         [:div {:class (css :flex :space-x-4 :px-4 :py-4 :bg-white :items-center [:hover :bg-gray-50])}
+          [:div {:class (css :font-medium :text-lg :text-right)
+                 :style "width: 40px;"}
+           (runtime-lang-icon lang)]
+          [:div {:class (css :flex-1 :flex :flex-col :truncate)}
+           [:div {:class (css :text-lg :font-medium)} (str "#" runtime-id (when show-build-info? (str " - build: " (name build-id))))]
+           [:div {:class (css :text-sm :text-gray-500 :truncate)}
+            [:div (when host (str (name host) " - ")) (or desc user-agent "")]
+            [:div "Connected " (age-display since)]]]]
 
-           [:div {:class (css :flex :space-x-4 :px-4 :py-4 :bg-white :items-center [:hover :bg-gray-50])}
-            [:div {:class (css :font-medium :text-lg :text-right)
-                   :style "width: 40px;"}
-             (runtime-lang-icon lang)]
-            [:div {:class (css :flex-1 :flex :flex-col :truncate)}
-             [:div {:class (css :text-lg :font-medium)} (str "#" runtime-id (when show-build-info? (str " - build: " (name build-id))))]
-             [:div {:class (css :text-sm :text-gray-500 :truncate)}
-              [:div (when host (str (name host) " - ")) (or desc user-agent "")]
-              [:div "Connected " (age-display since)]]]]
-
-           [:div {:class (css :font-bold :border-t :bg-gray-50 :flex)}
-            (when show-build-info?
-              (<< [:a
-                   {:ui/href (str "/build/" (name build-id))
-                    :class common/card-button-class
-                    :type "button"}
-                   "Go to Build"]))
-            [:a
-             {:ui/href (str "/runtime/" runtime-id "/explore")
-              :class common/card-button-class
-              :type "button"}
-             "Explore Runtime"]
-            [:div {:class (css :flex-1)}]
-            ]]))))
+         [:div {:class (css :font-bold :border-t :bg-gray-50 :flex)}
+          (when show-build-info?
+            (<< [:a
+                 {:ui/href (str "/build/" (name build-id))
+                  :class common/card-button-class
+                  :type "button"}
+                 "Go to Build"]))
+          [:a
+           {:ui/href (str "/runtime/" runtime-id "/explore")
+            :class common/card-button-class
+            :type "button"}
+           "Explore Runtime"]
+          [:div {:class (css :flex-1)}]
+          ]])))
 
 (defn ui-runtime-list [runtimes]
   (<< [:div {:class (css :grid :grid-cols-1 :gap-2 :px-2)}

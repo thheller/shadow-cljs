@@ -8,7 +8,6 @@
     [shadow.arborist.protocols :as ap]
     [shadow.arborist.common :as common]
     [shadow.arborist.dom-scheduler :as ds]
-    [shadow.grove :as sg]
     [shadow.grove.components :as comp]
     [shadow.grove.protocols :as gp]))
 
@@ -105,5 +104,7 @@
 (defn make-editor [opts env]
   (EditorRoot. env (common/dom-marker env) opts nil nil))
 
-(defn ^{:lazy-loadable "codemirror"} codemirror [opts]
+(defn codemirror
+  {:lazy-loadable "codemirror"}
+  [opts]
   (with-meta opts {`ap/as-managed make-editor}))

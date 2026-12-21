@@ -37,47 +37,48 @@
 
 
 (defc build-card [build-id]
-  (bind {::m/keys [build-status build-worker-active] :as data}
+  (bind {{:keys [status warnings]} ::m/build-status
+         {:keys [target]} ::m/build-config-raw
+         ::m/keys [build-worker-active]}
     (sg/kv-lookup ::m/build build-id))
 
   (bind build-warnings-count
-    (count (:warnings build-status)))
+    (count warnings))
 
   (render
-    (let [{:keys [status]} build-status]
-      (<< [:div {:class (css :bg-white :overflow-hidden :shadow)}
-           [:a {:ui/href (str "/build/" (name build-id))}
-            [:div {:class (css :p-4)}
-             [:div {:class (css :flex :items-center)}
-              [:div {:class (css {:flex-shrink 0})}
-               (case status
-                 :compiling
-                 common/icon-compiling
+    (<< [:div {:class (css :bg-white :overflow-hidden :shadow)}
+         [:a {:ui/href (str "/build/" (name build-id))}
+          [:div {:class (css :p-4)}
+           [:div {:class (css :flex :items-center)}
+            [:div {:class (css {:flex-shrink 0})}
+             (case status
+               :compiling
+               common/icon-compiling
 
-                 :completed
-                 (if (zero? build-warnings-count)
-                   common/icon-warnings
-                   common/icon-completed)
+               :completed
+               (if (zero? build-warnings-count)
+                 common/icon-warnings
+                 common/icon-completed)
 
-                 :failed
-                 common/icon-failed
+               :failed
+               common/icon-failed
 
-                 :inactive
-                 common/icon-inactive
+               :inactive
+               common/icon-inactive
 
-                 :pending
-                 common/icon-pending
+               :pending
+               common/icon-pending
 
-                 ;default
-                 common/icon-inactive)]
+               ;default
+               common/icon-inactive)]
 
-              [:div {:class (css :ml-5 :w-0 :flex-1)}
-               [:dl
-                [:dt {:class (css :text-lg :font-medium :c-text-1d)} (name build-id)]
-                [:dd
-                 [:span {:class (css :text-sm :font-medium :c-text-1l :truncate)} (name (:target (::m/build-config-raw data)))]]]]]]]
+            [:div {:class (css :ml-5 :w-0 :flex-1)}
+             [:dl
+              [:dt {:class (css :text-lg :font-medium :c-text-1d)} (name build-id)]
+              [:dd
+               [:span {:class (css :text-sm :font-medium :c-text-1l :truncate)} (name target)]]]]]]]
 
-           (build-buttons build-id build-worker-active)]))))
+         (build-buttons build-id build-worker-active)])))
 
 (defc ui-builds-page []
   (bind builds

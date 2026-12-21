@@ -3,7 +3,7 @@
     [goog.string.format]
     [goog.string :refer (format)]
     [shadow.css :refer (css)]
-    [shadow.grove :as sg :refer (<< defc)]
+    [shadow.grove :as sg :refer (<<)]
     [shadow.cljs :as-alias m]))
 
 (defn render-build-log [{:keys [log] :as build-status}]
@@ -11,27 +11,21 @@
   (when (seq log)
     (<< [:div {:class (css :pl-2 :pb-2)}
          [:div {:class (css :text-base :font-medium :mb-2)} (str (count log) " Log messages")]
-         (sg/simple-seq log
-           (fn [entry]
-             (<< [:pre {:class (css :text-sm)} entry])))])))
+         (sg/each log [entry]
+           (<< [:pre {:class (css :text-sm)} entry]))])))
 
 (defn render-compiling-status [{:keys [active] :as build-status}]
   (<< [:div
        [:div "Compiling ..."]
        (when (seq active)
          (<< [:div
-              (sg/keyed-seq
-                (->> (vals active)
-                     (sort-by :timing-id))
-                :timing-id
-                (fn [{:keys [timing-id] :as item}]
-                  (<< [:div (::m/msg item)])))]))]))
+              (sg/each (->> (vals active) (sort-by :timing-id)) :timing-id [item]
+                (<< [:div (::m/msg item)]))]))]))
 
 (defn render-source-line
   [start-idx lines]
-  (sg/simple-seq lines
-    (fn [body idx]
-      (<< [:pre (format "%4d | " (+ 1 idx start-idx)) body]))))
+  (sg/each lines [body idx]
+    (<< [:pre (format "%4d | " (+ 1 idx start-idx)) body])))
 
 (defn render-build-warning [{:keys [source-excerpt file line column msg resource-name] :as warning}]
   (<< [:div {:class (css :font-mono :border :shadow :bg-white :mb-2 :overflow-x-auto)} ;; build-warning-container

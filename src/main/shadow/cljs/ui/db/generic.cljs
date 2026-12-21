@@ -1,6 +1,5 @@
 (ns shadow.cljs.ui.db.generic
   (:require
-    [shadow.cljs.ui.db.relay-ws :as relay-ws]
     [shadow.grove :as sg]
     [shadow.grove.events :as ev]
     [shadow.cljs :as-alias m]
