@@ -1,5 +1,7 @@
 # Changelog
 
+## [3.7.1](https://github.com/thheller/shadow-cljs/compare/...) - 2026-12-21
+
 ## [3.7.0](https://github.com/thheller/shadow-cljs/compare/f2a890a29c566388e0b922efb4a09510b05d3a61...25ad7c1e587572d025e9ef1fb2d58e957d2f6a8a) - 2026-12-21
 - [ [`25ad7`](https://github.com/thheller/shadow-cljs/commit/25ad7c1e587572d025e9ef1fb2d58e957d2f6a8a) ] update ui code for newer grove idioms
 - [ [`1a650`](https://github.com/thheller/shadow-cljs/commit/1a650b6b046cf960411ede7ae31b1084731de6e3) ] fix :module-hash-names for :web-worker modules (#1289)
