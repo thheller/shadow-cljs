@@ -33,6 +33,7 @@ pom.xml.asc
 .idea
 .lein-*
 .nrepl-*
+.shadow-assist.edn
 /doc/codox
 /tmp
 /ssl

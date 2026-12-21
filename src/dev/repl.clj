@@ -13,7 +13,7 @@
 (comment
   (generate-css))
 
-(defn start [_]
+(defn start []
   (server/start!)
 
   ;; (cljs/watch :ui)
@@ -44,4 +44,4 @@
 
 (defn go []
   (stop)
-  (start nil))
+  (start))

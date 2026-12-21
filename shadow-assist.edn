@@ -1,0 +1,19 @@
+{:paths ["src/main" "src/test" "src/dev"]
+ :deps {:aliases [:dev]}
+ :dialects #{:clj :cljs}
+ :version "../shadow-assist"
+
+ :server
+ {:aliases [:dev]
+  :start repl/start
+  :stop repl/stop}
+
+ :lint
+ {:extensions
+  [shadow.assist.ext.ShadowGroveExtension
+   shadow.assist.ext.ShadowCljsExtension
+   shadow.assist.ext.ShadowCssExtension]
+  :rules
+  {:unused-binding :off
+   :shadowed-var :off
+   :refer-all :error}}}
