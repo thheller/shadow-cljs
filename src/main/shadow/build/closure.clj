@@ -192,6 +192,9 @@
   (when (contains? opts :closure-extra-annotations)
     (. closure-opts (setExtraAnnotationNames (map name (:closure-extra-annotations opts)))))
 
+  (when (contains? opts :assume-static-inheritance-is-not-used)
+    (. closure-opts (setAssumeStaticInheritanceIsNotUsed (:assume-static-inheritance-is-not-used opts))))
+
   (when (contains? opts :closure-generate-exports)
     (. closure-opts (setGenerateExports (:closure-generate-exports opts))))
 
