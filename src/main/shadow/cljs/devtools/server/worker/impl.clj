@@ -204,7 +204,7 @@
               (assoc :repl-state {:current-ns repl-init-ns})
               (build/configure :dev build-config (:cli-opts worker-state {}))
               (assoc-in [:compiler-options :closure-defines 'shadow.cljs.devtools.client.env/worker-client-id] (:relay-client-id worker-state))
-              (assoc-in [:compiler-options :closure-defines 'shadow.cljs.devtools.client.env/server-token] (get-in worker-state [:http :server-token])))
+              (assoc-in [:compiler-options :closure-defines 'shadow.cljs.devtools.client.env/server-token] (get-in worker-state [:http :runtime-token])))
 
           extra-config-files
           (reduce

@@ -61,6 +61,42 @@
   [{:keys [state-ref] :as relay} origin {:keys [op] :as msg}]
   (relay-send relay origin (maybe-add-call-id msg {:op :unknown-relay-op :msg msg})))
 
+(def runtime-to-clj-allowed-ops
+  #{:eval-result-ref
+    :eval-compile-error
+    :eval-runtime-error
+    :eval-compile-warnings
+    :eval-error
+    :obj-result
+    :obj-result-ref
+    :obj-summary
+    :obj-not-found
+    :obj-request-failed
+    :tap
+    :tap-history
+    :tap-subscribed
+    :runtime-print
+    :supported-ops
+    :unknown-op
+    :client-not-found})
+
+(defn- runtime-allowed-target-msg? [target {:keys [op]}]
+  (cond
+    (#{:clj-eval :cljs-eval :js-eval} op)
+    false
+
+    (= "shadow.cljs" (namespace op))
+    false
+
+    (= :clj (get-in target [:client-info :lang]))
+    (contains? runtime-to-clj-allowed-ops op)
+
+    (= :runtime (get-in target [:client-info :type]))
+    false
+
+    :else
+    true))
+
 (defn send-to-clients
   ;; from relay to clients
   ([{:keys [state-ref] :as relay} targets msg]
@@ -74,18 +110,27 @@
   ;; from client to client
   ([{:keys [state-ref] :as relay} targets {from-id :client-id :as from} msg]
    ;; FIXME: should this fail completely if not all targets are valid?
-   (doseq [to targets]
-     (let [target (get-in @state-ref [:clients to])]
-       (if (or (not target)
+   (let [from-client (get-in @state-ref [:clients from-id])
+         runtime-only? (:runtime-only from-client)]
+     (doseq [to targets]
+       (let [target (get-in @state-ref [:clients to])]
+         (cond
+           (or (not target)
                (not (:handshake-completed target)))
-         (relay-send relay from
-           (maybe-add-call-id msg {:op :client-not-found
-                                   :client-id to}))
+           (relay-send relay from
+             (maybe-add-call-id msg {:op :client-not-found
+                                     :client-id to}))
 
-         (relay-send relay target
-           (-> msg
-               (assoc :from from-id)
-               (dissoc :to))))))))
+           (and runtime-only? (not (runtime-allowed-target-msg? target msg)))
+           (do (log/warn ::runtime-msg-denied {:from from-id :to to :op (:op msg)})
+               (relay-send relay from
+                 (maybe-add-call-id msg {:op :access-denied})))
+
+           :else
+           (relay-send relay target
+             (-> msg
+                 (assoc :from from-id)
+                 (dissoc :to)))))))))
 
 (defn notify-clients
   [{:keys [state-ref] :as relay} trigger-id client-info event-op msg-data]
@@ -143,15 +188,18 @@
           (handle-sys-msg relay origin msg)
 
           to-query
-          (let [to
-                (->> (:clients @state-ref)
-                     (vals)
-                     (filter
-                       (fn [{:keys [client-id client-info]}]
-                         (squery/query {} (assoc client-info :client-id client-id) to-query)))
-                     (mapv :client-id))]
+          (if (:runtime-only client)
+            (do (log/warn ::runtime-msg-denied {:from client-id :op (:op msg) :to-query to-query})
+                (relay-send relay origin (maybe-add-call-id msg {:op :access-denied})))
+            (let [to
+                  (->> (:clients @state-ref)
+                       (vals)
+                       (filter
+                         (fn [{:keys [client-id client-info]}]
+                           (squery/query {} (assoc client-info :client-id client-id) to-query)))
+                       (mapv :client-id))]
 
-            (send-to-clients relay to origin msg))
+              (send-to-clients relay to origin msg)))
 
           (nil? to)
           (do (log/warn ::client-sent-invalid-msg {:client-id client-id
@@ -183,6 +231,7 @@
           client-data
           {:client-info {:connection-info connect-info
                          :since (Date.)}
+           :runtime-only (boolean (:runtime-only connect-info))
            :client-id client-id
            :stop stop
            :from from-client
@@ -276,9 +325,21 @@
         (async/close! (:to origin)))
     (do (swap! state-ref update-in [:clients client-id]
           (fn [current]
-            (-> current
-                (assoc :handshake-completed true)
-                (update :client-info merge client-info))))
+            (let [sanitized-info
+                  (if-not (:runtime-only current)
+                    client-info
+                    (cond-> (-> client-info
+                                (assoc :type :runtime)
+                                (dissoc :shadow.cljs/worker-for))
+                      (= :clj (:lang client-info))
+                      (dissoc :lang)))]
+              (-> current
+                  (assoc :handshake-completed true)
+                  (update :client-info
+                    (fn [existing]
+                      (merge existing
+                             sanitized-info
+                             (select-keys existing [:connection-info :since]))))))))
 
         (let [client-info (get-in @state-ref [:clients client-id :client-info])]
 

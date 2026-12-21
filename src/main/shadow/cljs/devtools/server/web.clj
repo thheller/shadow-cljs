@@ -12,6 +12,7 @@
     [shadow.http.router :as http]
     [shadow.cljs.devtools.server.web.common :as common]
     [shadow.cljs.devtools.server.web.api :as web-api]
+    [shadow.cljs.devtools.server.web.security :as security]
     [shadow.cljs.devtools.server.supervisor :as super]
     [shadow.cljs.devtools.server.worker :as worker]
     [shadow.cljs.devtools.api :as api]
@@ -221,12 +222,20 @@
         maybe-index-page #_common/not-found)))
 
 (defn root [req]
-  (-> req
-      (update :ring-request ring-params/params-request {})
-      (http/route
-        ;; temp fix for middleware problem
-        (:ANY "/api/remote-relay" web-api/api-remote-relay)
-        (:ANY "^/api" web-api/root)
-        (:GET "^/cache" serve-cache-file)
-        (:GET "^/classpath" serve-classpath-file)
-        pages)))
+  (let [req (update req :ring-request ring-params/params-request {})]
+    (cond
+      (not (security/allowed-host? req))
+      (security/forbidden "Forbidden host")
+
+      (security/cross-site-blocked? req)
+      (security/forbidden "Forbidden cross-site request")
+
+      :else
+      (->> (http/route req
+             ;; temp fix for middleware problem
+             (:ANY "/api/remote-relay" web-api/api-remote-relay)
+             (:ANY "^/api" web-api/root)
+             (:GET "^/cache" serve-cache-file)
+             (:GET "^/classpath" serve-classpath-file)
+             pages)
+           (security/add-security-headers req)))))

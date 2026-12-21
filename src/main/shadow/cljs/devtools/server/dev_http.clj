@@ -60,8 +60,8 @@
 
   (let [http-host
         (or (and (seq host) host)
-            (get-in config [:http :host])
-            "0.0.0.0")
+            (get-in sys-config [:http :host])
+            "127.0.0.1")
 
         handler-var
         (cond
@@ -159,9 +159,6 @@
             http-handler
             (HandlerList/create ^List req-handler)
 
-            host
-            (or host "0.0.0.0")
-
             http-server
             (when (or (not ssl-context)
                       (and port ssl-port))
@@ -169,11 +166,11 @@
                 (let [server
                       (doto (Server. server-config)
                         (.setHandler http-handler)
-                        (.start host port))]
+                        (.start http-host port))]
 
                   {:server server
                    :port (.getLocalPort (.getSocket server))
-                   :host host})
+                   :host http-host})
                 (catch Exception e
                   (log/warn-ex e ::http-start-ex {:http-options http-options :config config})
                   nil)))
@@ -184,12 +181,12 @@
                 (let [server
                       (doto (Server. server-config)
                         (.setHandler http-handler)
-                        (.startSSL ssl-context host (or ssl-port port)))]
+                        (.startSSL ssl-context http-host (or ssl-port port)))]
 
                   {:server server
                    :ssl true
                    :port (.getLocalPort (.getSocket server))
-                   :host host})
+                   :host http-host})
                 (catch Exception e
                   (log/warn-ex e ::http-start-ex {:http-options http-options :config config})
                   nil)))
@@ -205,7 +202,7 @@
                                ))))))
 
             display-host
-            (if (= "0.0.0.0" http-host) "localhost" http-host)
+            (if (contains? #{"0.0.0.0" "127.0.0.1"} http-host) "localhost" http-host)
 
             https-url
             (when https-server

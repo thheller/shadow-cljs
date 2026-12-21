@@ -144,7 +144,9 @@
   (let [file (io/file "shadow-cljs.edn")
         user-config (load-user-config)]
     (if-not (.exists file)
-      default-config
+      (-> (api/deep-merge default-config user-config)
+          (assoc :user-config user-config)
+          (api/deep-merge env-config))
       (-> (api/deep-merge user-config (read-config file))
           (normalize)
           (->> (merge default-config))

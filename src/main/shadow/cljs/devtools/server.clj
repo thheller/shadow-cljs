@@ -30,6 +30,7 @@
     [shadow.cljs.devtools.server.system-bus :as system-bus]
     [shadow.cljs.devtools.server.remote-ext :as remote-ext]
     [shadow.cljs.devtools.server.sync-db :as sync-db]
+    [shadow.cljs.devtools.server.web.security :as web-security]
     [shadow.remote.relay.local :as relay]
     [shadow.remote.runtime.clj.local :as clj-runtime]
     [shadow.remote.runtime.obj-support :as obj-support]
@@ -219,7 +220,7 @@
             (Long/valueOf))
 
         {:keys [ssl-context] :as http-config}
-        (-> {:host "0.0.0.0"}
+        (-> {:host "127.0.0.1"}
             (merge http)
             (cond->
               (and ssl (not (false? (:enabled ssl))))
@@ -329,7 +330,9 @@
              :shutdown-hook shutdown-hook
              :ssl-context ssl-context
              :cli-checker cli-checker
-             :http (assoc http :server-token (str (UUID/randomUUID)))
+             :http (assoc http
+                     :server-token (str (UUID/randomUUID))
+                     :runtime-token (str (UUID/randomUUID)))
              :port-files-ref port-files-ref
              :cli-repl cli-repl}
             (cond->
@@ -418,6 +421,12 @@
           (catch IOException e
             ;; fine, no other server running
             ))))))
+
+(defn http-host-warning [{:keys [host port]}]
+  (when-not (web-security/loopback-host? host)
+    (str "shadow-cljs - WARNING: HTTP server bound to " host ":" port
+         " which exposes the UI and WebSocket relay (capable of arbitrary JVM/CLJS code eval)."
+         " Make sure this port is only reachable by trusted machines (e.g. via firewall).")))
 
 (defn start!
   ([]
@@ -540,7 +549,7 @@
 
                http-host
                (let [host (:host http)]
-                 (if (= host "0.0.0.0")
+                 (if (contains? #{"0.0.0.0" "127.0.0.1"} host)
                    "localhost"
                    host))
 
@@ -555,6 +564,8 @@
            (println (str "shadow-cljs - server version: "
                          version
                          " running at http" (when (:ssl http) "s") "://" http-host ":" (:port http)))
+           (when-some [warn-msg (http-host-warning http)]
+             (println warn-msg))
            #_(println (str "shadow-cljs - socket REPL running on port " (:port socket-repl)))
            ;; must keep this message since cider looks for it
            (when nrepl

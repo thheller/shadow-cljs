@@ -25,6 +25,7 @@
         #js {:method "POST"
              :cache "no-cache"
              :mode "cors"
+             :headers #js {"X-Shadow-Token" env/server-token}
              :body (shared/transit-str
                      {}
                      {:file file
