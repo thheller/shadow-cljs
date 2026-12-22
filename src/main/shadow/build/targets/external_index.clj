@@ -42,77 +42,234 @@
 (comment
   (generate {} #{"react" "something"}))
 
+(defn get-js-shim-namespaces [state source-ids]
+  (->> source-ids
+       (map #(data/get-source-by-id state %))
+       (filter ::js-support/require-shim)
+       (reduce
+         (fn [acc {:keys [js-require ns]}]
+           (assoc acc (name ns) js-require))
+         {})))
+
+(defn find-used-vars [{:keys [build-sources] :as state} js-shim-namespaces]
+  (if (and (= :dev (:shadow.build/mode state))
+           (not (get-in state [:js-options :external-index-always-optimize])))
+    ;; dev just import * everything
+    (reduce-kv (fn [acc shim-ns _] (assoc acc shim-ns ::STAR)) {} js-shim-namespaces)
+    ;; release mode only imports actual vars
+    ;; need to look for matching namespaces, longest first
+    ;; otherwise it'll put react-dom into the react basket
+    (let [match-prefixes
+          (->> (keys js-shim-namespaces)
+               (sort-by count)
+               (reverse))]
+
+      (->> build-sources
+           (mapcat #(get-in state [:output % :used-vars]))
+           (set)
+           (reduce
+             (fn [acc var-sym]
+               (let [var-str (str var-sym)
+                     prefix "shadow.js.shim.module$"
+                     pos (str/index-of var-str prefix)]
+                 (if-not pos
+                   acc
+                   ;;   (:require ["pkg" :as x]) and x used directly
+                   ;; meaning we need
+                   ;;   import * as x from "pkg";
+                   ;; no need to destructure props then
+
+                   ;; (:require ["pkg" :as x]) using x somewhere
+
+                   ;; both are possible because of how cljs compiler handles dotted symbols (see desugar-dotted-expr)
+                   ;; js/shim.js.module$react.foo
+                   ;; shim.js.module$react/foo
+                   (let [js-name (subs var-str pos)]
+                     ;; react.foo or react/foo
+                     (if (contains? js-shim-namespaces js-name)
+                       (assoc acc js-name ::STAR)
+
+                       ;; record individual property access
+                       ;; (:require ["pkg" :as x]) using x/foo
+                       (let [match-ns (first (filter #(str/starts-with? js-name %) match-prefixes))]
+                         (cond
+                           (not match-ns) ;; only want to record shim access
+                           acc
+
+                           ;; don't override * if we encounter another prop
+                           (= ::STAR (get acc match-ns))
+                           acc
+
+                           :else
+                           (let [prop (str/replace
+                                        (subs js-name (-> match-ns count inc))
+                                        ;; quick hack because we might have react.foo or react/foo at this point
+                                        #"/" ".")
+                                 ;; (:require ["pkg" :as x]) x/foo.bar, only need x/foo
+                                 prop (let [idx (str/index-of prop ".")]
+                                        (if-not idx
+                                          prop
+                                          (subs prop 0 idx)))]
+                             (update acc match-ns util/set-conj prop)))))))))
+             {})))))
+
+(defn print-esm-imports [js-shim-namespaces used-vars aliases]
+  ;; first emits all imports
+  (doseq [[shim-ns js-require] js-shim-namespaces]
+    (if-not (contains? used-vars shim-ns)
+      ;; emit unused vars as a side effect import
+      ;; let js tool deal with whether that can be eliminated
+      (println (str "import \"" js-require "\";"))
+      ;; used import, set up as alias
+      (println (str "import * as " (get aliases shim-ns) " from \"" js-require "\";")))))
+
+(defn print-esm-bridge []
+  (println)
+  (println "const ALL = {};")
+  (println)
+  (println "globalThis.shadow$bridge = function(name) {")
+  (println "  const ret = ALL[name];")
+  (println "  if (ret == undefined) {")
+  (println "    throw new Error(\"Dependency: \" + name + \" not provided by external JS!\");")
+  (println "  } else {")
+  (println "    return ret;")
+  (println "  }")
+  (println "};"))
+
+(defn print-esm-assignments [js-shim-namespaces used-vars aliases]
+  ;; then do reassignments of all used exports
+  (doseq [[shim-ns js-require] js-shim-namespaces]
+
+    (let [used (get used-vars shim-ns)
+          alias (get aliases shim-ns)]
+      (println)
+
+      ;; (:require ["pkg" :as x]) using x
+      ;; emits as
+      ;;   import * as X from "pkg";
+      ;;   ALL["pkg"] = X;
+      ;; means tree-shaking unlikely for pkg
+      (if (= ::STAR used)
+        (println (str "ALL[\"" js-require "\"] = " alias ";"))
+
+        ;; (:require ["pkg" :as x]) using x/foo x/bar
+        ;; emits as
+        ;;   import * as X from "pkg";
+        ;;   ALL["pkg"] = {foo: X.foo, bar: X.bar};
+        ;; lets tools tree-shake the unused exports, will leave
+        ;;   ALL["pkg"] = {};
+        ;; which is needed as long as shadow$bridge calls aren't removed
+        ;;   var x = shadow$bridge("pkg");
+        ;; if x.foo is used anywhere in optimized code, but just
+        ;;   shadow$bridge("unused");
+        ;; if the return value is never used and removed by DCE
+        ;; FIXME: remove shadow$bridge calls from optimized code when return value is unused
+        ;; we still want to keep the actual import for side-effecting imports such as polyfills
+        ;; let external tool figure out if they are needed or not
+        (do (println (str "ALL[\"" js-require "\"] = {"))
+            (println
+              (->> used
+                   (map (fn [prop]
+                          (str "  " prop ": " alias "." prop)))
+                   (str/join ",\n")))
+            (println (str "};"))
+            )))))
+
+;; with :js-options {:external-index-modules true} release builds with multiple :modules
+;; write the packages first used by each module into a separate file next to the main index
+;;   external.js       - packages used by the base module, plus shadow$bridge
+;;   external.mod-a.js - packages used by :mod-a
+;; the main index loads these via dynamic import(), so the JS tool can code split them.
+;; it provides shadow$bridge.loadModules(["mod-a", ...]) returning a Promise, which must
+;; be awaited before the CLJS code of these modules runs. :target :esm does this via
+;; a top-level await in each module, :target :browser in shadow.loader.
+;; dev builds always use one file, since ESM chunks import their sources statically.
+
+(defn split-modules?
+  [{:keys [build-modules] :as state}]
+  (and (true? (get-in state [:js-options :external-index-modules]))
+       (= :release (:shadow.build/mode state))
+       (> (count build-modules) 1)))
+
+(defn module-output-file
+  "external.js -> external.mod-a.js"
+  [^java.io.File output-to module-id]
+  (let [file-name (.getName output-to)
+        idx (str/last-index-of file-name ".")
+        [base ext] (if (and idx (pos? idx))
+                     [(subs file-name 0 idx) (subs file-name idx)]
+                     [file-name ".js"])]
+    (io/file (.getParentFile output-to) (str base "." (name module-id) ext))))
+
+(defn can-split-module?
+  "only modules loaded by something that awaits shadow$bridge.loadModules first can be split.
+   :esm modules do so themselves. :browser modules only when loaded via shadow.loader,
+   which excludes :web-worker modules and modules loaded via script tags."
+  [state {:keys [web-worker] :as mod}]
+  (case (get-in state [:shadow.build/config :target])
+    :esm true
+    :browser (boolean (and (get-in state [:shadow.build/config :module-loader])
+                           (not web-worker)))
+    false))
+
+(defn get-groups
+  "returns [{:base true :file ... :sources [...]} {:module-id ... :file ... :sources [...]} ...]
+   the first group is the main index. without splitting it is the only group."
+  [{:keys [build-modules build-sources] :as state} output-to]
+  (if-not (split-modules? state)
+    [{:base true :file output-to :sources build-sources}]
+    ;; resolve already put each shim into the first module that needs it
+    (let [[base-mod & other-mods] build-modules
+
+          split?
+          (fn [{:keys [sources] :as mod}]
+            (and (can-split-module? state mod)
+                 (seq (get-js-shim-namespaces state sources))))
+
+          ;; packages of modules that can't be split stay in the main index
+          base-sources
+          (into (vec (:sources base-mod)) (comp (remove split?) (mapcat :sources)) other-mods)]
+
+      (into [{:base true :file output-to :sources base-sources}]
+        (comp (filter split?)
+              (map (fn [{:keys [module-id sources]}]
+                     {:module-id module-id
+                      :file (module-output-file output-to module-id)
+                      :sources sources})))
+        other-mods))))
+
+(defn split-module-ids [groups]
+  (->> groups
+       (remove :base)
+       (map :module-id)
+       (into #{})))
+
+(defn print-loader [bridge groups]
+  (println)
+  (println "var MODULES = {")
+  (println
+    (->> groups
+         (remove :base)
+         (map (fn [{:keys [module-id file]}]
+                (str "  \"" (name module-id) "\": function() { return import(\"./" (.getName ^java.io.File file) "\"); }")))
+         (str/join ",\n")))
+  (println "};")
+  (println)
+  (println (str bridge ".loadModule = function(id) {"))
+  (println "  var load = MODULES[id];")
+  (println "  return load ? load() : Promise.resolve();")
+  (println "};")
+  (println)
+  (println (str bridge ".loadModules = function(ids) {"))
+  (println (str "  return Promise.all(ids.map(" bridge ".loadModule));"))
+  (println "};"))
+
 (defn flush-esm [{:keys [build-sources] :as state}]
   (let [js-shim-namespaces
-        (->> build-sources
-             (map #(data/get-source-by-id state %))
-             (filter ::js-support/require-shim)
-             (reduce
-               (fn [acc {:keys [js-require ns]}]
-                 (assoc acc (name ns) js-require))
-               {}))
+        (get-js-shim-namespaces state build-sources)
 
         used-vars
-        (if (and (= :dev (:shadow.build/mode state))
-                 (not (get-in state [:js-options :external-index-always-optimize])))
-          ;; dev just import * everything
-          (reduce-kv (fn [acc shim-ns _] (assoc acc shim-ns ::STAR)) {} js-shim-namespaces)
-          ;; release mode only imports actual vars
-          ;; need to look for matching namespaces, longest first
-          ;; otherwise it'll put react-dom into the react basket
-          (let [match-prefixes
-                (->> (keys js-shim-namespaces)
-                     (sort-by count)
-                     (reverse))]
-
-            (->> build-sources
-                 (mapcat #(get-in state [:output % :used-vars]))
-                 (set)
-                 (reduce
-                   (fn [acc var-sym]
-                     (let [var-str (str var-sym)
-                           prefix "shadow.js.shim.module$"
-                           pos (str/index-of var-str prefix)]
-                       (if-not pos
-                         acc
-                         ;;   (:require ["pkg" :as x]) and x used directly
-                         ;; meaning we need
-                         ;;   import * as x from "pkg";
-                         ;; no need to destructure props then
-
-                         ;; (:require ["pkg" :as x]) using x somewhere
-
-                         ;; both are possible because of how cljs compiler handles dotted symbols (see desugar-dotted-expr)
-                         ;; js/shim.js.module$react.foo
-                         ;; shim.js.module$react/foo
-                         (let [js-name (subs var-str pos)]
-                           ;; react.foo or react/foo
-                           (if (contains? js-shim-namespaces js-name)
-                             (assoc acc js-name ::STAR)
-
-                             ;; record individual property access
-                             ;; (:require ["pkg" :as x]) using x/foo
-                             (let [match-ns (first (filter #(str/starts-with? js-name %) match-prefixes))]
-                               (cond
-                                 (not match-ns) ;; only want to record shim access
-                                 acc
-
-                                 ;; don't override * if we encounter another prop
-                                 (= ::STAR (get acc match-ns))
-                                 acc
-
-                                 :else
-                                 (let [prop (str/replace
-                                              (subs js-name (-> match-ns count inc))
-                                              ;; quick hack because we might have react.foo or react/foo at this point
-                                              #"/" ".")
-                                       ;; (:require ["pkg" :as x]) x/foo.bar, only need x/foo
-                                       prop (let [idx (str/index-of prop ".")]
-                                              (if-not idx
-                                                prop
-                                                (subs prop 0 idx)))]
-                                   (update acc match-ns util/set-conj prop)))))))))
-                   {}))))
+        (find-used-vars state js-shim-namespaces)
 
         aliases
         (reduce-kv
@@ -122,91 +279,77 @@
           used-vars)
 
         output-to
-        (io/file (get-in state [:js-options :external-index] "target/external.js"))]
+        (io/file (get-in state [:js-options :external-index] "target/external.js"))
 
-    (io/make-parents output-to)
+        split?
+        (split-modules? state)
 
-    (binding [*out* (-> output-to
-                        (FileOutputStream.)
-                        (BufferedOutputStream.)
-                        (OutputStreamWriter.))]
+        groups
+        (get-groups state output-to)]
 
-      ;; first emits all imports
-      (doseq [[shim-ns js-require] js-shim-namespaces]
-        (if-not (contains? used-vars shim-ns)
-          ;; emit unused vars as a side effect import
-          ;; let js tool deal with whether that can be eliminated
-          (println (str "import \"" js-require "\";"))
-          ;; used import, set up as alias
-          (println (str "import * as " (get aliases shim-ns) " from \"" js-require "\";"))))
+    (doseq [{:keys [base file sources]} groups
+            :let [js-shim-namespaces (get-js-shim-namespaces state sources)]]
 
-      ;; then boilerplate
-      (println)
-      (println "const ALL = {};")
-      (println)
-      (println "globalThis.shadow$bridge = function(name) {")
-      (println "  const ret = ALL[name];")
-      (println "  if (ret == undefined) {")
-      (println "    throw new Error(\"Dependency: \" + name + \" not provided by external JS!\");")
-      (println "  } else {")
-      (println "    return ret;")
-      (println "  }")
-      (println "};")
+      (io/make-parents file)
 
-      ;; then do reassignments of all used exports
-      (doseq [[shim-ns js-require] js-shim-namespaces]
+      (with-open [out (-> file
+                          (FileOutputStream.)
+                          (BufferedOutputStream.)
+                          (OutputStreamWriter.))]
+        (binding [*out* out]
 
-        (let [used (get used-vars shim-ns)
-              alias (get aliases shim-ns)]
-          (println)
+          (print-esm-imports js-shim-namespaces used-vars aliases)
 
-          ;; (:require ["pkg" :as x]) using x
-          ;; emits as
-          ;;   import * as X from "pkg";
-          ;;   ALL["pkg"] = X;
-          ;; means tree-shaking unlikely for pkg
-          (if (= ::STAR used)
-            (println (str "ALL[\"" js-require "\"] = " alias ";"))
+          (if base
+            ;; then boilerplate
+            (do (print-esm-bridge)
+                (when split?
+                  (println)
+                  (println "globalThis.shadow$bridge.ALL = ALL;")))
+            (do (println)
+                (println "const ALL = globalThis.shadow$bridge.ALL;")))
 
-            ;; (:require ["pkg" :as x]) using x/foo x/bar
-            ;; emits as
-            ;;   import * as X from "pkg";
-            ;;   ALL["pkg"] = {foo: X.foo, bar: X.bar};
-            ;; lets tools tree-shake the unused exports, will leave
-            ;;   ALL["pkg"] = {};
-            ;; which is needed as long as shadow$bridge calls aren't removed
-            ;;   var x = shadow$bridge("pkg");
-            ;; if x.foo is used anywhere in optimized code, but just
-            ;;   shadow$bridge("unused");
-            ;; if the return value is never used and removed by DCE
-            ;; FIXME: remove shadow$bridge calls from optimized code when return value is unused
-            ;; we still want to keep the actual import for side-effecting imports such as polyfills
-            ;; let external tool figure out if they are needed or not
-            (do (println (str "ALL[\"" js-require "\"] = {"))
-                (println
-                  (->> used
-                       (map (fn [prop]
-                              (str "  " prop ": " alias "." prop)))
-                       (str/join ",\n")))
-                (println (str "};"))
-                ))))))
+          (print-esm-assignments js-shim-namespaces used-vars aliases)
 
-  state)
+          (when (and base split?)
+            (print-loader "globalThis.shadow$bridge" groups)))))
 
-(defn flush-common-js [{:keys [build-sources] :as state}]
-  (let [js-requires
-        (->> build-sources
-             (map #(data/get-source-by-id state %))
-             (filter ::js-support/require-shim)
-             (map :js-require)
-             (into #{}))]
+    (assoc state ::split-modules (split-module-ids groups))))
 
-    (if (= js-requires (::ext-info state))
+(defn flush-common-js [state]
+  (let [output-to
+        (io/file (get-in state [:js-options :external-index] "target/external.js"))
+
+        groups
+        (->> (get-groups state output-to)
+             (map (fn [{:keys [sources] :as group}]
+                    (assoc group :js-requires
+                      (->> sources
+                           (map #(data/get-source-by-id state %))
+                           (filter ::js-support/require-shim)
+                           (map :js-require)
+                           (into #{})))))
+             (into []))
+
+        ext-info
+        (mapv (juxt :module-id :js-requires) groups)]
+
+    (if (= ext-info (::ext-info state))
       state
-      (let [output-to (io/file (get-in state [:js-options :external-index] "target/external.js"))]
-        (io/make-parents output-to)
-        (spit output-to (generate state js-requires))
-        (assoc state ::ext-info js-requires)))))
+      (do (doseq [{:keys [base file js-requires]} groups]
+            (io/make-parents file)
+            (spit file
+              (if base
+                (cond-> (generate state js-requires)
+                  (split-modules? state)
+                  (str (with-out-str (print-loader "global.shadow$bridge" groups))))
+                (str "var ALL = global.shadow$bridge.ALL;\n"
+                     (->> js-requires
+                          (map #(str "ALL[\"" % "\"] = require(\"" % "\");\n"))
+                          (str/join))))))
+          (assoc state
+            ::ext-info ext-info
+            ::split-modules (split-module-ids groups))))))
 
 (defn flush-js [state]
   (if (= :esm (get-in state [:js-options :external-index-format]))

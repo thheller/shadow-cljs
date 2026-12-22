@@ -512,6 +512,25 @@
                  (vec))))))))
 
 
+(defn await-external-modules
+  "with :js-options {:external-index-modules true} npm packages used by a module
+   are in a separate external index, which must be loaded before the module code runs.
+   uses top-level await, other modules importing this one wait for it to complete.
+   only release builds split, dev builds load everything from the main external index."
+  [state]
+  (let [split-modules (::external-index/split-modules state)]
+    (if-not (seq split-modules)
+      state
+      (update state ::closure/modules
+        (fn [modules]
+          (->> modules
+               (map (fn [{:keys [module-id] :as mod}]
+                      (if-not (contains? split-modules module-id)
+                        mod
+                        (update mod :prepend str
+                          "await globalThis.shadow$bridge.loadModules([\"" (name module-id) "\"]);\n"))))
+               (into [])))))))
+
 (defn flush [state mode]
   (cond-> state
     (= :external (get-in state [:js-options :js-provider]))
@@ -522,6 +541,7 @@
 
     (= :release mode)
     (-> (maybe-import-jscomp)
+        (await-external-modules)
         (output/flush-optimized))))
 
 (defn process
