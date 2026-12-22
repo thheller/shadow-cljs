@@ -16,6 +16,36 @@ const TEST = goog.define("shadow.loader.TEST", false);
 const ml = new GML();
 ml.setSourceUrlInjection(true);
 
+// :js-provider :external with :js-options {:external-index-modules true}
+// splits the npm packages a module uses into a separate external index.
+// these must be loaded before the module code is evaluated, which the
+// external index provides via shadow$bridge.loadModules(ids) returning a Promise.
+// ids are passed in dependency order by the ModuleManager, so this only needs
+// to delay the actual load until all of them are ready.
+const loadModulesImpl = ml.loadModules;
+
+ml.loadModules = function (ids, moduleInfoMap, opts) {
+  const bridge = goog.global["shadow$bridge"];
+  const loadExternal = bridge && bridge["loadModules"];
+
+  if (typeof loadExternal !== "function") {
+    return loadModulesImpl.call(ml, ids, moduleInfoMap, opts);
+  }
+
+  // catch also covers loadModulesImpl throwing, which would otherwise
+  // leave the ModuleManager waiting for these modules forever
+  loadExternal(ids)
+    .then(function () {
+      loadModulesImpl.call(ml, ids, moduleInfoMap, opts);
+    })
+    .catch(function (e) {
+      console.error("shadow-cljs - failed to load modules", ids, e);
+      if (opts && opts.onError) {
+        opts.onError(null);
+      }
+    });
+};
+
 const mm = GMM.getInstance();
 mm.setLoader(ml);
 
