@@ -154,7 +154,8 @@
       ;;(api/test-all)
 
       (= :npm-deps action)
-      (println "npm-deps done.")
+      (do (lazy-invoke 'shadow.cljs.npm-deps/main config)
+          (println "npm-deps done."))
 
       (contains? #{:compile :check :release} action)
       (api/with-runtime

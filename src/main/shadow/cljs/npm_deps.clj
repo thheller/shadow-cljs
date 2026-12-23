@@ -196,8 +196,14 @@
               (remove #(is-installed? % package-json)))]
 
      (when (seq deps)
-       (install-deps config deps)
+       (let [exit (install-deps config deps)]
+         (when-not (zero? exit)
+           (throw (ex-info (str "npm-deps install failed with exit code " exit) {:exit exit}))))
        ))))
+
+;; for clj -X
+(defn run [_]
+  (main))
 
 ;; for clj -M / shadow-cljs run
 (defn -main [& args]
